@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Image & PDF Text Extractor using the tesseract.js </title>
+  <script src="https://cdn.jsdelivr.net/npm/react@18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react-dom@18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.23.4/babel.min.js"></script>
+  <style>body { font-family: Arial, sans-serif; } #root { max-width: 900px; margin: auto; padding: 20px; }</style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    function App() {
+      const [file, setFile] = React.useState(null), [imgURL, setImgURL] = React.useState(null), [text, setText] = React.useState(''), [loading, setLoading] = React.useState(false);
+
+      const handleFileChange = (e) => {
+        const selected = e.target.files[0];
+        if (!selected) return;
+        setFile(selected);
+        setImgURL(selected.type.startsWith('image/') ? URL.createObjectURL(selected) : null);
+        setText('');
+      };
+
+      const extractText = async () => {
+        if (!file) return;
+        setLoading(true);
+        const worker = await Tesseract.createWorker();
+        await worker.loadLanguage('eng');
+        await worker.initialize('eng');
+
+        try {
+          if (file.type.startsWith("image/")) {
+            const { data: { text } } = await worker.recognize(imgURL);
+            setText(text);
+          } else if (file.type === "application/pdf") {
+            const pdfData = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: pdfData }).promise;
+            let fullText = '';
+            for (let i = 1; i <= pdf.numPages; i++) {
+              const page = await pdf.getPage(i);
+              const vp = page.getViewport({ scale: 2 });
+              const canvas = Object.assign(document.createElement("canvas"), { width: vp.width, height: vp.height });
+              await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+              const { data: { text } } = await worker.recognize(canvas);
+              fullText += \n--- Page ${i} ---\n${text}\n;
+            }
+            setText(fullText);
+          } else {
+            setText("Unsupported file type.");
+          }
+        } catch {
+          setText('Text extraction failed.');
+        }
+
+        await worker.terminate();
+        setLoading(false);
+      };
+
+      const copyToClipboard = async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          alert("Text copied to clipboard!");
+        } catch (err) {
+          alert("Failed to copy text.");
+        }
+      };
+
+      return (
+        <div className="space-y-4">
+          <h1 className="text-2xl font-bold text-center">Image & PDF Text Extractor</h1>
+          <div className="flex flex-col items-center space-y-3">
+            <input type="file" accept="image/*,application/pdf" onChange={handleFileChange} className="border p-2 rounded" />
+            {imgURL && <img src={imgURL} alt="Preview" className="max-w-full h-auto max-h-64 mt-2" />}
+            <button onClick={extractText} disabled={!file || loading} className="bg-purple-600 text-white px-4 py-2 rounded disabled:bg-gray-400">
+              {loading ? "Processing..." : "Extract Text"}
+            </button>
+          </div>
+          {text && (
+            <div className="mt-4 p-4 border rounded">
+              <h2 className="text-lg font-semibold">Extracted Text:</h2>
+              <pre className="whitespace-pre-wrap">{text}</pre>
+              <button
+                onClick={copyToClipboard}
+                className="mt-4 bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700"
+              >
+                Copy the text to the  Clipboard
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
